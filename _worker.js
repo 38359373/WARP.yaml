@@ -4789,7 +4789,7 @@ async function handleStats(env, method = "GET", ua = "") {
  *   - 同一 protocol + host + port + username 的代理只允许添加一次；
  *   - host 为 IPv6 时统一存**规范化形态**（见 normalizeChainHost：小写、去前导零、零段压缩），
  *     去重与验证凭据都按同一形态比较；读 KV 时 normalizeChainNode 会顺带把历史非规范写法归一；
- *   - 添加前必须通过代理可用性验证（经代理 CONNECT www.iplocate.io:443 后查询出口信息），
+ *   - 添加前必须通过代理可用性验证（经代理 CONNECT speed.cloudflare.com:443 后查询出口信息），
  *     或携带由 /api/check 签发且仍在有效期内的验证凭据（verifyToken，见 12.2）；
  *     source 只影响命名，不再决定是否跳过验证。
  * 订阅渲染：YAML 分支里渲染为 mihomo socks5 / http 节点（https => http + tls + skip-cert-verify +
@@ -4810,7 +4810,7 @@ const CHAIN_CHECK_TIMEOUT_MS = 12000;
 const CHAIN_CONNECT_TIMEOUT_MS = 9999;
 const CHAIN_READ_TIMEOUT_MS = 8000;
 const CHAIN_MAX_RESPONSE_BYTES = 96 * 1024;
-const CHAIN_CHECK_TARGET_HOST = "www.iplocate.io";
+const CHAIN_CHECK_TARGET_HOST = "speed.cloudflare.com";
 const CHAIN_CHECK_TARGET_PORT = 443;
 /** mihomo 内置策略组 / 保留名称（链式节点不得与之重名）。 */
 const CHAIN_RESERVED_NAMES = new Set([
@@ -4917,7 +4917,7 @@ function normalizeChainCredentials(usernameRaw, passwordRaw) {
 
 /**
  * 校验 /api/check 请求体里的代理字段。
- * @param {unknown} payload 请求体
+ * @param {Record<string, any>} payload 请求体
  * @returns {{ok: boolean, proxy?: {protocol: string, host: string, port: number, username: string, password: string}, error?: string}}
  */
 function parseChainProxyFields(payload) {
@@ -4942,7 +4942,7 @@ function parseChainProxyFields(payload) {
  * 校验 POST /api/chain 请求体（在 parseChainProxyFields 基础上加 source 与名称规则）。
  * source 只影响命名（custom 用 name、cm 用 baseName 自动编号），不影响是否执行添加前验证；
  * 请求体里的 verifyToken 不在此校验，由 handleChainAdd 单独判定。
- * @param {unknown} payload 请求体
+ * @param {Record<string, any>} payload 请求体
  * @returns {{ok: boolean, source?: string,
  *            proxy?: {protocol: string, host: string, port: number, username: string, password: string},
  *            input?: Record<string, any>, error?: string}}
@@ -5225,7 +5225,7 @@ async function writeChainNodes(env, nodes) {
  * @param {() => Promise<T>} fn 临界区逻辑
  * @returns {Promise<T>}
  */
-let chainWriteQueue = Promise.resolve();
+/** @type {Promise<any>} */ let chainWriteQueue = Promise.resolve();
 function withChainLock(fn) {
     const run = chainWriteQueue.then(fn, fn);
     chainWriteQueue = run.then(() => undefined, () => undefined);
@@ -5382,7 +5382,7 @@ function renderChainProxy(node) {
 
 /* ---------------------------------------------------------------------------
  * 12.1 代理可用性验证（移植自 demo/check socks5.js，只保留 socks5 / http / https）
- * 流程：经代理 CONNECT www.iplocate.io:443 → TlsClient 握手 → GET /api/lookup → 解析出口信息。
+ * 流程：经代理 CONNECT speed.cloudflare.com:443 → TlsClient 握手 → GET /meta → 解析出口信息。
  * 说明：
  *   - TlsClient 的 acceptCertificate 只检查证书非空、记录 sawCert，不校验证书链
  *     （链式代理均为管理员自有 / 可信来源，此处不校验证书链为有意取舍：最坏只影响可用性判定与出口信息展示，不传输敏感数据）；
@@ -5822,7 +5822,7 @@ async function chainHttpsConnect(proxy, targetHost, targetPort) {
     }
 }
 
-/** 从 iplocate.io 返回的 JSON 里取第一个非空文本。 */
+/** 从目标接口返回的 JSON 里取第一个非空文本。 */
 function chainFirstText() {
     for (let i = 0; i < arguments.length; i += 1) {
         const value = arguments[i];
@@ -5835,18 +5835,18 @@ function chainFirstText() {
 }
 
 /**
- * 从 iplocate.io /api/lookup 的响应 JSON 提取出口信息（兼容扁平与 location 嵌套两种字段形态）。
+ * 从 Cloudflare /meta 的响应 JSON 提取出口信息（country 为两位国家码，city 缺失时回退 colo.city）。
  * @param {object|null} exit 解析后的 JSON
  * @returns {{ip: string|null, country: string|null, countryCode: string|null, city: string|null}}
  */
 function chainExitSummary(exit) {
     const obj = exit && typeof exit === "object" ? exit : {};
-    const location = obj.location && typeof obj.location === "object" ? obj.location : {};
-    const ip = chainFirstText(obj.ip);
-    const country = chainFirstText(obj.country, obj.countryName, obj.country_name, location.country);
-    let countryCode = chainFirstText(obj.country_code, obj.countryCode, location.country_code, location.countryCode);
+    const colo = obj.colo && typeof obj.colo === "object" ? obj.colo : {};
+    const ip = chainFirstText(obj.clientIp);
+    const country = chainFirstText(obj.country);
+    let countryCode = chainFirstText(obj.country);
     if (countryCode && /^[a-z]{2}$/i.test(countryCode)) countryCode = countryCode.toUpperCase();
-    const city = chainFirstText(obj.city, location.city);
+    const city = chainFirstText(obj.city, colo.city);
     return {
         ip: ip || null,
         country: country || null,
@@ -5866,11 +5866,12 @@ function chainCheckErrorText(error) {
 }
 
 /**
- * 验证一个链式代理：经代理 CONNECT www.iplocate.io:443，TLS 握手后 GET /api/lookup 取出口信息。
- * 永不抛错：成功 / 失败都返回统一结构（失败时 ip/country/countryCode/city 为 null）。
+ * 验证一个链式代理：经代理 CONNECT speed.cloudflare.com:443，TLS 握手后 GET /meta 取出口信息。
+ * 永不抛错：成功 / 失败都返回统一结构（失败时 ip/country/countryCode/city/meta 为 null）。
  * @param {{protocol: string, host: string, port: number, username: string, password: string}} proxy 已归一化代理
  * @returns {Promise<{success: boolean, ip: string|null, country: string|null,
- *                    countryCode: string|null, city: string|null, responseTime: number, error: string|null}>}
+ *                    countryCode: string|null, city: string|null, meta: object|null,
+ *                    responseTime: number, error: string|null}>}
  */
 async function checkChainProxy(proxy) {
     const startedAt = Date.now();
@@ -5888,11 +5889,13 @@ async function checkChainProxy(proxy) {
             allowChacha: true,
         });
         let summary = null;
+        let meta = null;
         try {
             await withChainTimeout(tlsSocket.handshake(), CHAIN_CHECK_TIMEOUT_MS, "Target TLS handshake timed out");
             await tlsSocket.write(textEncoder.encode([
-                "GET /api/lookup HTTP/1.1",
+                "GET /meta HTTP/1.1",
                 `Host: ${CHAIN_CHECK_TARGET_HOST}`,
+                "Referer: https://speed.cloudflare.com/",
                 "User-Agent: Mozilla/5.0 WarpYaml-ChainCheck/1.0",
                 "Accept: application/json",
                 "Connection: close",
@@ -5927,7 +5930,7 @@ async function checkChainProxy(proxy) {
             const statusMatch = statusLine.match(/HTTP\/\d(?:\.\d)?\s+(\d+)/i);
             const statusCode = statusMatch ? Number(statusMatch[1]) : NaN;
             if (!Number.isFinite(statusCode) || statusCode < 200 || statusCode >= 300) {
-                throw new Error(`Target /api/lookup request failed: ${statusLine || "invalid status"}`);
+                throw new Error(`Target /meta request failed: ${statusLine || "invalid status"}`);
             }
 
             let bodyBytes = responseBuffer.slice(headerEndIndex);
@@ -5956,10 +5959,11 @@ async function checkChainProxy(proxy) {
             try {
                 exit = JSON.parse(bodyText.trim());
             } catch {
-                throw new Error("Target /api/lookup did not return valid JSON");
+                throw new Error("Target /meta did not return valid JSON");
             }
             summary = chainExitSummary(exit);
-            if (!summary.ip) throw new Error("Target /api/lookup returned no IP address");
+            if (!summary.ip) throw new Error("Target /meta returned no IP address");
+            meta = exit && typeof exit === "object" ? exit : null;
         } finally {
             try { tlsSocket.close(); } catch { /* 忽略 */ }
         }
@@ -5970,6 +5974,7 @@ async function checkChainProxy(proxy) {
             country: summary.country,
             countryCode: summary.countryCode,
             city: summary.city,
+            meta,
             responseTime: Date.now() - startedAt,
             error: null,
         };
@@ -5980,6 +5985,7 @@ async function checkChainProxy(proxy) {
             country: null,
             countryCode: null,
             city: null,
+            meta: null,
             responseTime: Date.now() - startedAt,
             error: chainCheckErrorText(error),
         };
