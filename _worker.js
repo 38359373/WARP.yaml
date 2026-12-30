@@ -1,4 +1,4 @@
-const Version = '1.0', Build = '2026-12-29 03:42:23';
+const Version = '1.0', Build = '2026-12-30 19:12:11';
 /* =============================================================================
  * WARP订阅管理面板 — WARP -> mihomo 订阅生成（Cloudflare Workers / Pages 单文件后端）
  *
@@ -4360,7 +4360,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon{display:none}
 .spinner{display:inline-block;width:16px;height:16px;flex:none;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .75s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:22px 0 0;color:var(--faint);font-size:11.5px;line-height:1.5}
-.foot-lock{display:inline-flex;align-items:center;gap:5px;min-height:22px}
+.foot-lock{display:inline-flex;flex:none;align-items:center;gap:5px;min-height:22px;white-space:nowrap}
 .foot-lock .icon{width:14px;height:14px}
 .foot-links{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;min-height:22px}
 .foot-tg,.foot-version{display:inline-flex;align-items:center;gap:5px;min-height:22px;color:var(--faint);text-decoration:none;transition:color .15s ease,background .15s ease}
