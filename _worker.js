@@ -4105,6 +4105,7 @@ li:last-child{margin-bottom:0}
 .actions{margin:24px 0 8px;display:flex;flex-wrap:wrap;align-items:center;gap:14px}
 .btn{display:inline-block;padding:10px 22px;border-radius:8px;background:var(--accent);color:#ffffff;font-weight:600;text-decoration:none;font-size:15px}
 .btn:hover,.btn:focus-visible{background:var(--accent-hover);color:#ffffff;outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-color-scheme: dark){.btn,.btn:hover,.btn:focus-visible{color:#0f172a}}
 .hint{margin:0;font-size:13px;color:var(--muted)}
 @media (max-width:560px){.card{padding:22px 18px}h1{font-size:21px}}
 </style>
@@ -7107,13 +7108,13 @@ export default {
                 const base = rawBase(env);
                 // 登录页与报错页一律 no-store：响应取决于请求方的会话状态与上游可用性，
                 // 一旦被浏览器缓存，已登录用户可能绕过上面的会话判定又看到登录页。
-                // 上游缓存键含完整 ${base}/login.html（换源后 URL 自然变化）；非 2xx TTL=0 不缓存，
-                // 避免源站路径修好后仍被旧的 404/5xx 缓存卡住。
+                // 上游缓存键含完整 ${base}/login.html（换源后 URL 自然变化）；仅 2xx 上游响应缓存 300 秒，
+                // 非 2xx 一律不缓存（TTL=-1），避免源站路径修好后仍被旧的 404/5xx 缓存卡住。
                 let failureReason = "network";
                 let upstreamStatus = 0;
                 try {
                     const r = await fetch(`${base}/login.html`, {
-                        cf: { cacheEverything: true, cacheTtl: 300, cacheTtlByStatus: { "200-299": 300, default: 0 } },
+                        cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 300, "100-199": -1, "300-599": -1 } },
                     });
                     if (r.ok) {
                         const body = await r.text();
