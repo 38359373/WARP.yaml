@@ -1065,7 +1065,7 @@
         {
             key: "cn",
             title: "国内测试",
-            tipHl: "国内站" + "点",
+            tipHl: "国内站点",
             urls: [
                 "https://api.cloudflare-cn.com/cdn-cgi/trace",
                 "https://www.cf-ns.com/cdn-cgi/trace",
@@ -1076,7 +1076,7 @@
         {
             key: "overseas",
             title: "国外测试",
-            tipHl: "国外站" + "点",
+            tipHl: "国外站点",
             urls: [
                 "https://www.cloudflare.com/cdn-cgi/trace",
                 "https://www.npmjs.com/cdn-cgi/trace",
@@ -1087,7 +1087,7 @@
         {
             key: "outside",
             title: "墙外测试",
-            tipHl: "墙外站" + "点",
+            tipHl: "墙外站点",
             urls: [
                 "https://help.x.com/cdn-cgi/trace",
                 "https://chatgpt.com/cdn-cgi/trace",
