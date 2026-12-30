@@ -2015,6 +2015,13 @@ html[data-theme="dark"] .net-flag { opacity: 0.30; }
     transition: opacity 0.18s ease;
 }
 
+/* 初始化确认弹窗（未初始化门禁锁定态）：专属强毛玻璃虚化，突出弹窗重点（特异性高于 .modal-backdrop） */
+.modal-backdrop.modal-backdrop--init {
+    background: rgba(6, 9, 13, 0.48);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+}
+
 .modal-backdrop.is-open {
     opacity: 1;
 }
@@ -2381,6 +2388,8 @@ html[data-theme="dark"] .net-flag { opacity: 0.30; }
 .modal-backdrop--wf {
     z-index: 230;
     background: rgba(6, 9, 13, 0.64);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
 }
 
 .modal.modal-wf {

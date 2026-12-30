@@ -1520,7 +1520,8 @@
         lastFocus: null,
         closeTimer: null,
         requireConsent: false,
-        consented: false
+        consented: false,
+        locked: false
     };
 
     /**
@@ -1573,9 +1574,11 @@
      * @param {{kicker?: string, icon?: string, iconClass?: string, title?: string, desc?: string,
      *          impactTitle?: string, impact?: Array<{text: string, icon?: string, tone?: string}>,
      *          confirmText?: string, confirmClass?: string, cancelText?: string,
-     *          requireConsent?: boolean}} opts
+     *          requireConsent?: boolean, locked?: boolean}} opts
      *        requireConsent=true 时显示「Cloudflare 1.1.1.1/WARP 条款同意区」，
      *        未勾选同意前确认按钮保持禁用；勾选结果只记在 modalState.consented（纯前端判断）。
+     *        locked=true（初始化门禁锁定态）时隐藏关闭与取消按钮、拦截一切非确认关闭路径，
+     *        并启用专属强虚化遮罩类 .modal-backdrop--init。
      * @returns {Promise<boolean>} true = 确认，false = 取消 / 关闭
      */
     function openConfirm(opts) {
@@ -1589,6 +1592,7 @@
             modalState.lastFocus = document.activeElement && typeof document.activeElement.focus === "function"
                 ? document.activeElement : null;
             modalState.resolve = resolve;
+            modalState.locked = !!opts.locked;
 
             // 条款同意区：每次打开都先重置（复选框未勾选、不残留上次的同意状态）
             resetConsent(!!opts.requireConsent);
@@ -1615,8 +1619,12 @@
             setClass(el.modalConfirm, "btn " + (opts.confirmClass || "btn-primary"));
             // 需要同意条款时确认按钮初始禁用，勾选后由复选框的 change 处理器启用
             el.modalConfirm.disabled = modalState.requireConsent;
+            // 初始化门禁锁定态：隐藏取消与右上角关闭按钮并禁用 X；非锁定态恢复原样
+            el.modalCancel.hidden = modalState.locked;
             el.modalCancel.disabled = false;
-            el.modalClose.disabled = false;
+            el.modalClose.hidden = modalState.locked;
+            el.modalClose.disabled = modalState.locked;
+            el.modalBackdrop.classList.toggle("modal-backdrop--init", modalState.locked);
 
             el.modalBackdrop.hidden = false;
             document.body.classList.add("modal-open");
@@ -1624,8 +1632,22 @@
             void el.modalBackdrop.offsetWidth;
             el.modalBackdrop.classList.add("is-open");
             window.setTimeout(function () {
-                if (modalState.resolve && !el.modalCancel.disabled) {
-                    try { el.modalCancel.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+                if (!modalState.resolve) return;
+                var target = null;
+                if (modalState.locked) {
+                    // 锁定态不聚焦已隐藏的取消按钮，优先聚焦可见的条款复选框
+                    if (el.modalConsentCheck && !el.modalConsentCheck.disabled && el.modalConsent && !el.modalConsent.hidden) {
+                        target = el.modalConsentCheck;
+                    } else if (!el.modalConfirm.disabled) {
+                        target = el.modalConfirm;
+                    } else {
+                        target = el.modal;
+                    }
+                } else if (!el.modalCancel.hidden && !el.modalCancel.disabled) {
+                    target = el.modalCancel;
+                }
+                if (target) {
+                    try { target.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
                 }
             }, 30);
         });
@@ -1633,6 +1655,8 @@
 
     function closeModal(confirmed) {
         if (!modalState.resolve) return;
+        // 初始化门禁锁定态：统一拦截 X、取消、遮罩点击、Esc 等所有非确认关闭路径
+        if (!confirmed && modalState.locked) return;
         // 未勾选同意条款时不允许确认（按钮已禁用，这里再兜一层：回车 / 脚本触发也拦住）
         if (confirmed && modalState.requireConsent && !modalState.consented) return;
         var resolve = modalState.resolve;
@@ -1645,6 +1669,10 @@
             // 确认后紧接初始化流程弹窗时，不再把焦点抢回后台按钮
             if (!wfModalState.open && lastFocus && document.contains(lastFocus)) {
                 try { lastFocus.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+            }
+            // 若 190ms 内流程弹窗尚未接管（异常分支），确保 body.modal-open 不残留
+            if (!wfModalState.open && !modalState.resolve) {
+                document.body.classList.remove("modal-open");
             }
         }, 190);
         resolve(!!confirmed);
@@ -1842,10 +1870,11 @@
         document.body.classList.remove("modal-open");
         wfModalState.closeTimer = window.setTimeout(function () {
             el.wfBackdrop.hidden = true;
-            if (el.btnInit && typeof el.btnInit.focus === "function") {
+            if (!modalState.resolve && el.btnInit && typeof el.btnInit.focus === "function") {
                 try { el.btnInit.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
             }
         }, 190);
+        // 失败后关闭流程弹窗停留在控制台供用户查看运行日志，不再自动重弹门禁（仅首次加载强制门禁）
     }
 
     function bindWorkflowModal() {
@@ -2082,9 +2111,12 @@
     /**
      * 初始化入口：两类凭证齐全时按「重新初始化」二次确认；否则只补缺失阶段。
      * 状态未知时先补取一次状态，仍拿不到就提示并中止。
+     * @param {boolean} forceGate true = 首次加载自动门禁（锁定不可关闭）；false/事件对象 = 手动点击（可取消）
      */
-    async function onInit() {
-        if (state.running) return;
+    async function onInit(forceGate) {
+        forceGate = forceGate === true;
+        // 运行中或已有弹窗打开时不重入，避免重开 openConfirm 清空用户已勾选的同意复选框
+        if (state.running || modalState.resolve || wfModalState.open || state.redirected) return;
 
         if (!state.status) {
             try {
@@ -2120,7 +2152,8 @@
                 confirmText: "重新初始化",
                 confirmClass: "btn-primary",
                 cancelText: "取消",
-                requireConsent: true
+                requireConsent: true,
+                locked: false
             });
             if (!ok) return;
             stages = ["wg", "masque"];
@@ -2128,27 +2161,46 @@
             if (!s.wg) stages.push("wg");
             if (!s.masque) stages.push("masque");
 
+            var baseImpact = [
+                { text: "注册请求会自动切换可用通道，失败时自动重试", icon: "i-nodes", tone: "is-accent" },
+                { text: "注册 " + stages.length + " 个凭证，完成后生成订阅链接", icon: "i-shield", tone: "is-accent" },
+                { text: "通常需要 10–40 秒，页面会分步显示进度", icon: "i-clock", tone: "" }
+            ];
+            var gateImpact = [
+                { text: "完成初始化前窗口保持锁定，若未成功可查看运行日志后手动重试", icon: "i-shield", tone: "is-accent" }
+            ];
             ok = await openConfirm({
                 kicker: "Initialization",
                 icon: "i-zap",
                 iconClass: "is-accent",
                 title: "开始初始化注册？",
-                desc: "将依次注册 WireGuard 与 MASQUE 凭证，注册请求会自动选择可用的注册服务。",
+                desc: forceGate
+                    ? "将依次注册 WireGuard 与 MASQUE 凭证，注册请求会自动选择可用的注册服务。首次使用需先完成初始化，完成前此窗口不可关闭。"
+                    : "将依次注册 WireGuard 与 MASQUE 凭证，注册请求会自动选择可用的注册服务。",
                 impactTitle: "流程说明",
-                impact: [
-                    { text: "注册请求会自动切换可用通道，失败时自动重试", icon: "i-nodes", tone: "is-accent" },
-                    { text: "注册 " + stages.length + " 个凭证，完成后生成订阅链接", icon: "i-shield", tone: "is-accent" },
-                    { text: "通常需要 10–40 秒，页面会分步显示进度", icon: "i-clock", tone: "" }
-                ],
+                impact: forceGate ? gateImpact.concat(baseImpact) : baseImpact,
                 confirmText: "开始初始化",
                 confirmClass: "btn-primary",
                 cancelText: "取消",
-                requireConsent: true
+                requireConsent: true,
+                locked: forceGate
             });
             if (!ok) return;
         }
 
         await autoInit(stages);
+    }
+
+    /**
+     * 首次加载初始化门禁：仅在首次加载面板数据完成后调用一次：未初始化时自动弹出锁定的初始化确认弹窗；
+     * 此后不再自动强制弹出，手动点击初始化注册可正常取消/重试。
+     * 守卫条件保证状态已读取、凭证未齐全、无初始化在跑、无其它弹窗打开且未跳转登录时才触发。
+     */
+    function promptInitialInitGate() {
+        if (!state.status || state.running || state.redirected) return;
+        if (state.status.wg && state.status.masque) return;
+        if (modalState.resolve || wfModalState.open) return;
+        runSafely(function () { return onInit(true); })();
     }
 
     /* ------------------------------ 订阅操作 ------------------------------ */
@@ -3169,7 +3221,7 @@
         bindVersionModal();
         bindNetCards();
 
-        el.btnInit.addEventListener("click", runSafely(onInit));
+        el.btnInit.addEventListener("click", runSafely(function () { return onInit(false); }));
         el.btnResetSub.addEventListener("click", runSafely(resetSub));
         el.btnLogout.addEventListener("click", runSafely(logout));
         el.btnRefresh.addEventListener("click", runSafely(refreshStatus));
@@ -6793,13 +6845,15 @@
             if (body && body.wg && body.masque) {
                 log("已检测到完整凭证，可直接拉取订阅", "ok");
             } else if (body && (body.wg || body.masque)) {
-                log("凭证不完整，点击「初始化注册」补齐缺失阶段", "info");
+                log("凭证不完整，将自动弹出初始化引导以补齐缺失阶段", "info");
             } else if (body) {
-                log("凭证尚未注册，点击「初始化注册」开始初始化", "info");
+                log("凭证尚未注册，将自动弹出初始化引导开始初始化", "info");
             }
             await loadSubToken();
             renderQr(true);
             renderData();
+            // 仅首次加载状态读取成功后，若尚未初始化则自动弹出锁定的初始化确认弹窗（失败分支不乱弹）
+            promptInitialInitGate();
         } catch (e) {
             log("加载面板数据失败：" + (e && e.message ? e.message : e), "err");
             renderData();

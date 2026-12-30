@@ -510,7 +510,12 @@
     </div>
 </div>
 
-<!-- 确认弹窗（关键操作二次确认） -->
+<!-- 确认弹窗（关键操作二次确认）
+     仅在首次加载网页且 WireGuard / MASQUE 凭证未齐全时，由 app.js 自动弹出初始化确认并进入锁定态
+     （onInit(true) → openConfirm locked:true）：隐藏右上角 X 与「取消」按钮、拦截遮罩/Esc 等一切非确认关闭，
+     背景遮罩附加 .modal-backdrop--init 提供 16px 强毛玻璃虚化。此后不再自动强制弹出；
+     手动点击「初始化注册」（onInit(false)）与已初始化的「重新初始化」（locked:false）确认弹窗
+     均可正常取消/关闭，恢复全局 6px 虚化。 -->
 <div class="modal-backdrop" id="modal-backdrop" hidden>
     <div class="modal" id="modal" role="alertdialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-desc" tabindex="-1">
         <button class="modal-close" id="modal-close" type="button" aria-label="关闭弹窗">
@@ -649,7 +654,10 @@
     </div>
 </div>
 
-<!-- 初始化流程弹窗：始终在 DOM，但仅执行期间出现（运行中不可关闭） -->
+<!-- 初始化流程弹窗：始终在 DOM，但仅执行期间出现（运行中不可关闭）
+     遮罩类 .modal-backdrop--wf 与首次初始化确认弹窗一致使用 16px 强虚化，切换时背景虚化不突变；
+     初始化失败 / 部分失败后关闭流程弹窗会停留在控制台供用户查看运行日志，不再自动重弹门禁，
+     用户可手动点击「初始化注册」重试（此时确认弹窗可正常取消/关闭）。 -->
 <div class="modal-backdrop modal-backdrop--wf" id="wf-backdrop" hidden>
     <div class="modal modal-wf" id="wf-modal" role="dialog" aria-modal="true" aria-labelledby="wf-title" aria-describedby="wf-desc" tabindex="-1">
         <div class="wf-modal-head">
