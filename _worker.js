@@ -4617,7 +4617,8 @@ function parseChainPort(value) {
  * `0:0:0:0:0:0:0:1` → `::1`），因此同一地址的不同写法会落到同一个字符串上，去重（`chainProxyKey`）与
  * 验证凭据（`chainVerifySigningString`）都按同一形态比较，无法再用等价写法绕过。
  * 读 KV 时 `normalizeChainNode` 复用本函数，历史遗留的非规范写法会被顺带归一。
- * 域名与 IPv4 原样返回（**不**套 URL 解析，避免域名被改写）。
+ * 域名统一小写并去掉末尾一个根点（`EXAMPLE.COM.` → `example.com`），与 IPv6 一样落到同一字符串上；
+ * 空标签、连字符开头 / 结尾的标签、纯数字但不是严格点分四段的写法一律拒绝。
  * @param {unknown} value 原始值
  * @returns {string} 归一化后的主机（IPv6 为规范形态），或空串表示非法
  */
@@ -4640,6 +4641,24 @@ function normalizeChainHost(value) {
         }
         if (!canonical) return "";
         host = canonical;
+        return host;
+    }
+    // 域名 / IPv4 规范化：小写 + 去掉末尾一个根点，等价写法（example.com. / EXAMPLE.COM）
+    // 落到同一字符串，去重与验证凭据不再被等价拼写绕过；历史 KV 里的旧写法读时顺带归一。
+    host = host.toLowerCase();
+    if (host.endsWith(".")) host = host.slice(0, -1);
+    if (!host || host.length > 253) return "";
+    const labels = host.split(".");
+    for (const label of labels) {
+        if (!label || label.length > 63 || label.startsWith("-") || label.endsWith("-")) return "";
+    }
+    // 纯数字主机只能是严格点分四段 IPv4（四段、无前导零、每段 <= 255），
+    // 否则 999.999.999.999 / 010.0.0.1 / 1.2.3 这类写法会混过校验、渲染进订阅。
+    if (labels.every((label) => /^\d+$/.test(label))) {
+        if (labels.length !== 4) return "";
+        for (const label of labels) {
+            if ((label.length > 1 && label.startsWith("0")) || Number(label) > 255) return "";
+        }
     }
     return host;
 }
