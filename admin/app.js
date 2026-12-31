@@ -1089,9 +1089,9 @@
             title: "墙外测试",
             tipHl: "墙外站点",
             urls: [
-                "https://help.x.com/cdn-cgi/trace",
+                "https://grok.com/cdn-cgi/trace",
                 "https://chatgpt.com/cdn-cgi/trace",
-                "https://twitter.com/cdn-cgi/trace"
+                "https://sora.com/cdn-cgi/trace"
             ]
         }
     ];
