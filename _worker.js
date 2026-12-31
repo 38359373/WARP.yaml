@@ -5786,7 +5786,8 @@ async function handleChainList(env) {
  * 顺序：校验字段 → 轻量查重（不发网络）→ 验证（携带有效 verifyToken 则免重复验证，否则后端重新验证）
  * → 互斥区重读 KV / 定名 / 查重 / 写入。
  * source 只影响命名（custom 用 name，cm 用 baseName 自动编号），**不再决定是否跳过验证**：
- * 没有 / 无效 / 过期的 verifyToken 一律由后端重新执行代理可用性验证。
+ * 没有 / 无效 / 过期的 verifyToken 一律由后端重新执行代理可用性验证；
+ * 例外：撤回删除（restore=true）属于恢复已存在节点，跳过验证直接写回 KV。
  * @param {object} env Worker 环境
  * @param {Request} request 原始请求
  * @returns {Promise<Response>}
@@ -5820,10 +5821,11 @@ async function handleChainAdd(env, request) {
     }
 
     // 添加前验证：只有服务端签发且仍在有效期内的 verifyToken 才能免重复验证；
-    // 没有 / 无效 / 过期一律由后端重新验证（custom 与 cm 走同一段逻辑，source 不再是开关）
+    // 没有 / 无效 / 过期一律由后端重新验证（custom 与 cm 走同一段逻辑，source 不再是开关）。
+    // 撤回删除（restore=true）：恢复的是删除前已存在的节点，跳过代理可用性验证直接写回 KV。
     const rawToken = typeof payload.verifyToken === "string" ? payload.verifyToken.trim() : "";
-    let verified = false;
-    if (rawToken && rawToken.length <= 512) {
+    let verified = payload.restore === true;
+    if (!verified && rawToken && rawToken.length <= 512) {
         verified = await verifyChainVerifyToken(env, proxy, rawToken);
     }
     if (!verified) {
