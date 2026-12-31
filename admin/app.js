@@ -5711,7 +5711,27 @@
 
     function chainHostLooksValid(host) {
         if (!host || host.length > 253) return false;
-        return /^[A-Za-z0-9._:\-]+$/.test(host);
+        if (!/^[A-Za-z0-9._:\-]+$/.test(host)) return false;
+        if (host.indexOf(":") >= 0) return true; // IPv6 由后端 URL 解析做最终判定
+        // 与后端 normalizeChainHost 同规则：小写、去末尾根点后逐标签校验，
+        // 空标签 / 连字符开头结尾 / 纯数字但不是严格点分四段一律不合法。
+        var name = host.toLowerCase();
+        if (name.charAt(name.length - 1) === ".") name = name.slice(0, -1);
+        if (!name) return false;
+        var labels = name.split(".");
+        var allNumeric = true;
+        for (var i = 0; i < labels.length; i += 1) {
+            var label = labels[i];
+            if (!label || label.length > 63 || label.charAt(0) === "-" || label.charAt(label.length - 1) === "-") return false;
+            if (!/^\d+$/.test(label)) allNumeric = false;
+        }
+        if (allNumeric) {
+            if (labels.length !== 4) return false;
+            for (var j = 0; j < labels.length; j += 1) {
+                if ((labels[j].length > 1 && labels[j].charAt(0) === "0") || Number(labels[j]) > 255) return false;
+            }
+        }
+        return true;
     }
 
     /** 校验自定义表单里的代理字段（不含名称）；返回 {error, payload}。 */
