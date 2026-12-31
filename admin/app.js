@@ -1087,11 +1087,12 @@
         {
             key: "outside",
             title: "墙外测试",
-            tipHl: "墙外站点",
+            tipHl: "墙外AI站点",
             urls: [
                 "https://grok.com/cdn-cgi/trace",
                 "https://chatgpt.com/cdn-cgi/trace",
-                "https://sora.com/cdn-cgi/trace"
+                "https://mistral.ai/cdn-cgi/trace",
+                "https://x.ai/cdn-cgi/trace"
             ]
         }
     ];
