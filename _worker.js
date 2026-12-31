@@ -4247,23 +4247,23 @@ function openRungCityLabel(raw) {
  */
 function parseOpenRungRelay(item) {
     try {
-        if (!item || typeof item !== "object" || Array.isArray(item)) return null;
-        if (item.protocol !== OPENRUNG_PROTOCOL) return null;
-        const host = normalizeChainHost(item.public_host);
+        if (!item || typeof item !== "object" || Array.isArray(item)) return null; const rec = /** @type {Record<string, any>} */ (item); // 仅类型层面收窄为可索引对象，运行时判定不变
+        if (rec.protocol !== OPENRUNG_PROTOCOL) return null;
+        const host = normalizeChainHost(rec.public_host);
         if (!host) return null;
-        const port = parseChainPort(item.public_port);
+        const port = parseChainPort(rec.public_port);
         if (!port) return null;
-        const uuid = typeof item.client_id === "string" ? item.client_id.trim() : "";
+        const uuid = typeof rec.client_id === "string" ? rec.client_id.trim() : "";
         if (!OPENRUNG_UUID_RE.test(uuid)) return null;
-        const realityPublicKey = typeof item.reality_public_key === "string" ? item.reality_public_key.trim() : "";
+        const realityPublicKey = typeof rec.reality_public_key === "string" ? rec.reality_public_key.trim() : "";
         if (!realityPublicKey || realityPublicKey.length > 256 || OPENRUNG_CONTROL_RE.test(realityPublicKey)) return null;
-        const serverName = typeof item.server_name === "string" ? item.server_name.trim() : "";
+        const serverName = typeof rec.server_name === "string" ? rec.server_name.trim() : "";
         if (!serverName || !OPENRUNG_SAFE_TOKEN_RE.test(serverName)) return null;
 
         let flow = OPENRUNG_DEFAULT_FLOW;
-        if (item.flow !== undefined && item.flow !== null) {
-            if (typeof item.flow !== "string") return null;
-            const flowText = item.flow.trim();
+        if (rec.flow !== undefined && rec.flow !== null) {
+            if (typeof rec.flow !== "string") return null;
+            const flowText = rec.flow.trim();
             if (flowText !== "") {
                 if (!OPENRUNG_SAFE_TOKEN_RE.test(flowText)) return null;
                 flow = flowText;
@@ -4271,15 +4271,15 @@ function parseOpenRungRelay(item) {
         }
 
         let shortId = "";
-        if (typeof item.short_id === "string") {
-            const sid = item.short_id.trim();
+        if (typeof rec.short_id === "string") {
+            const sid = rec.short_id.trim();
             if (sid && sid.length <= 128 && !OPENRUNG_CONTROL_RE.test(sid)) shortId = sid;
         }
 
-        const countryRaw = typeof item.country === "string" ? item.country.replace(OPENRUNG_CONTROL_RE, " ").trim() : "";
-        const cc = normalizeVpnGateCountryCode(item.country_code);
+        const countryRaw = typeof rec.country === "string" ? rec.country.replace(OPENRUNG_CONTROL_RE, " ").trim() : "";
+        const cc = normalizeVpnGateCountryCode(rec.country_code);
         const country = resolveVpnGateCountry(cc, countryRaw);
-        const cityLabel = openRungCityLabel(item.city);
+        const cityLabel = openRungCityLabel(rec.city);
         const countryPrefix = `${country.flag} ${country.name}`;
         const prefix = cityLabel ? `${countryPrefix} ${cityLabel}` : countryPrefix;
 
@@ -4334,37 +4334,37 @@ function buildOpenRungPool(payload) {
  */
 function normalizeOpenRungNode(node) {
     try {
-        if (!node || typeof node !== "object" || Array.isArray(node)) return null;
-        const name = typeof node.name === "string" ? node.name.trim() : "";
+        if (!node || typeof node !== "object" || Array.isArray(node)) return null; const rec = /** @type {Record<string, any>} */ (node); // 仅类型层面收窄为可索引对象，运行时判定不变
+        const name = typeof rec.name === "string" ? rec.name.trim() : "";
         if (!name || !OPENRUNG_NODE_NAME_RE.test(name) || OPENRUNG_CONTROL_RE.test(name)) return null;
-        const host = normalizeChainHost(node.host !== undefined ? node.host : (node.server !== undefined ? node.server : node.public_host));
+        const host = normalizeChainHost(rec.host !== undefined ? rec.host : (rec.server !== undefined ? rec.server : rec.public_host));
         if (!host) return null;
-        const port = parseChainPort(node.port !== undefined ? node.port : node.public_port);
+        const port = parseChainPort(rec.port !== undefined ? rec.port : rec.public_port);
         if (!port) return null;
-        const uuidRaw = node.uuid !== undefined ? node.uuid : (node.clientId !== undefined ? node.clientId : node.client_id);
+        const uuidRaw = rec.uuid !== undefined ? rec.uuid : (rec.clientId !== undefined ? rec.clientId : rec.client_id);
         const uuid = typeof uuidRaw === "string" ? uuidRaw.trim() : "";
         if (!OPENRUNG_UUID_RE.test(uuid)) return null;
-        const pbkRaw = node.realityPublicKey !== undefined
-            ? node.realityPublicKey
-            : (node.publicKey !== undefined ? node.publicKey : node.reality_public_key);
+        const pbkRaw = rec.realityPublicKey !== undefined
+            ? rec.realityPublicKey
+            : (rec.publicKey !== undefined ? rec.publicKey : rec.reality_public_key);
         const realityPublicKey = typeof pbkRaw === "string" ? pbkRaw.trim() : "";
         if (!realityPublicKey || realityPublicKey.length > 256 || OPENRUNG_CONTROL_RE.test(realityPublicKey)) return null;
-        const sniRaw = node.serverName !== undefined
-            ? node.serverName
-            : (node.servername !== undefined ? node.servername : (node.sni !== undefined ? node.sni : node.server_name));
+        const sniRaw = rec.serverName !== undefined
+            ? rec.serverName
+            : (rec.servername !== undefined ? rec.servername : (rec.sni !== undefined ? rec.sni : rec.server_name));
         const serverName = typeof sniRaw === "string" ? sniRaw.trim() : "";
         if (!serverName || !OPENRUNG_SAFE_TOKEN_RE.test(serverName)) return null;
 
         let flow = OPENRUNG_DEFAULT_FLOW;
-        if (node.flow !== undefined && node.flow !== null) {
-            if (typeof node.flow !== "string") return null;
-            const flowText = node.flow.trim();
+        if (rec.flow !== undefined && rec.flow !== null) {
+            if (typeof rec.flow !== "string") return null;
+            const flowText = rec.flow.trim();
             if (flowText !== "") {
                 if (!OPENRUNG_SAFE_TOKEN_RE.test(flowText)) return null;
                 flow = flowText;
             }
         }
-        const sidRaw = node.shortId !== undefined ? node.shortId : node.short_id;
+        const sidRaw = rec.shortId !== undefined ? rec.shortId : rec.short_id;
         let shortId = "";
         if (typeof sidRaw === "string") {
             const sid = sidRaw.trim();
@@ -7606,7 +7606,7 @@ export default {
                 // 一旦被浏览器缓存，已登录用户可能绕过上面的会话判定又看到登录页。
                 // 上游缓存键含完整 ${base}/login.html（换源后 URL 自然变化）；仅 2xx 上游响应缓存 300 秒，
                 // 非 2xx 一律不缓存（TTL=-1），避免源站路径修好后仍被旧的 404/5xx 缓存卡住。
-                let failureReason = "network";
+                let failureReason = /** @type {"network" | "http"} */ ("network"); // 字面量联合类型标注，运行时初值不变
                 let upstreamStatus = 0;
                 try {
                     const r = await fetch(`${base}/login.html`, {
