@@ -1,4 +1,4 @@
-const Version = '1.0', Build = '2026-12-31 15:08:42';
+const Version = '1.0', Build = '2026-12-31 22:00:23';
 /* =============================================================================
  * WARP订阅管理面板 — WARP -> mihomo 订阅生成（Cloudflare Workers / Pages 单文件后端）
  *
@@ -95,7 +95,7 @@ const KV_SUB_TOKEN = "auth:subToken";
 // 注：登录失败计数不再落 KV，改为 isolate 级内存 Map（第 11.1 节 LOGIN_FAIL_STORE）。
 // 旧版本曾写入的登录失败计数 KV 键已废弃，本版本对它不再有任何读 / 写 / 删操作。
 // VPN Gate 落地节点库存快照：{at, nodes}（详见第 8.2 节）。每次 YAML /sub 先直读它，
-// 上游成功后立刻用最新版（≤24 个）原样覆写，不设过期；上游失败保持原样。
+// 上游成功后立刻用最新版（全部有效节点，不设数量上限）原样覆写，不设过期；上游失败保持原样。
 // v2：KV 键沿用 v2；节点展示名升级为「<国旗> <中文国名>-<住宅/机房>-<n>」（国旗与国名间有一个空格，如 🇯🇵 日本-住宅-1），
 // 旧 key（VPNGate-CC-n 命名）不再读取；v2 库存里的旧名（JP住宅-1）读入时自动迁移成新展示名
 const KV_VPNGATE = "vpngate:pool:v2";
@@ -3158,7 +3158,7 @@ function 生成Shadowrocket订阅(wg, masque, endpoints = CFG.endpoints, include
  *   - 节点命名：`<国旗> <中文国家名>-<住宅|机房>-<序号>`（国旗与国名间有一个空格），如 `🇯🇵 日本-住宅-1`、`🇯🇵 日本-机房-1`
  *     （国旗由上游 `CountryShort` 转区域指示符；中文名统一由 Intl.DisplayNames 生成，
  *     不做特殊覆盖；Intl 翻译不到时退回上游 `CountryLong` 或国家代码 + 白旗 🏳️）；
- *   - 池是「库存 + 最新版」两层语义：KV 里存的是上一次成功拉取的库存快照（≤24）；
+ *   - 池是「库存 + 最新版」两层语义：KV 里存的是上一次成功拉取的库存快照（全量有效节点，不设数量上限）；
  *     每次 YAML /sub 都直读库存 + 实时请求上游：上游成功 → 先把最新版原样覆写进 KV
  *     （不设过期，上游故障期间库存也不会丢），再把「覆盖前库存 + 最新版」按 host|port
  *     去重合并下发；上游失败 → 不动 KV，只下发库存。
@@ -3174,12 +3174,6 @@ function 生成Shadowrocket订阅(wg, masque, endpoints = CFG.endpoints, include
 
 /** VPN Gate 公共 API 地址（iphone CSV 接口，第 14 列为 .ovpn 的 base64）。 */
 const VPNGATE_API_URL = "https://www.vpngate.net/api/iphone/";
-/**
- * 单次上游最多选取的落地节点数（与上游客户端连接候选上限一致）：
- * 既是一次上游成功写入 KV 库存的节点数上限（库存就是某次上游结果的原样快照，不会累积），
- * 也是响应侧合并前的每边上限——响应 = 库存（≤24）+ 最新版（≤24）去重后最多 48 个。
- */
-const VPNGATE_MAX_NODES = 24;
 /** 拉取 VPN Gate API 的超时（毫秒）；超时后保留流式读取中已完整收到的 CSV 行。 */
 const VPNGATE_TIMEOUT_MS = 6000;
 /** 落地节点块 dialer-proxy 固定指向的分组（WARP 载体，组名带 emoji）。 */
@@ -3202,8 +3196,8 @@ const VPNGATE_LEGACY_NAME_RE = /^[A-Z0-9]+(?:住宅|机房)-[1-9]\d*$/;
  * 国家代码别名：上游偶尔用非 ISO 写法时映射到 ISO 3166-1 alpha-2，保证国旗 emoji 与中文名正确。
  */
 const VPNGATE_COUNTRY_CODE_ALIASES = Object.freeze({ UK: "GB" });
-/** CSV 最多解析的行数（解析满即停）。 */
-const VPNGATE_PARSE_CAP = 600;
+/** CSV 最多解析的行数（解析满即停）：上游解析行数护栏，不是落地节点选取数量上限。 */
+const VPNGATE_PARSE_CAP = 128;
 /** 请求 VPN Gate API 时携带的 User-Agent。 */
 const VPNGATE_USER_AGENT = "Warp.yaml";
 /** .ovpn 缺省值：remote 未写端口、dev、ping、ping-restart 倍数、握手超时。 */
@@ -3520,12 +3514,16 @@ function compareVpnGateNodes(a, b) {
 }
 
 /**
- * 选点：先按排序顺序取每个国家的第一个节点（保证国家覆盖），再按排序顺序补满上限。
+ * 兼容保留的选点函数：默认不做任何数量截断，原样返回传入的全部节点（保持原顺序）。
+ * 落地节点池已取消 24 个上限，buildVpnGatePool 直接对全部合法节点命名、不再调用本函数截断；
+ * 仅当显式传入有限正数 `max` 时，才沿用旧规则（先按排序取每国第一个保证国家覆盖、再按序补满）
+ * 截取前 `max` 个（保留给需要显式上限的调用方 / 旧测试 harness）。
  * @param {object[]} nodes 已排序的节点列表
- * @param {number} max 上限
- * @returns {object[]} 选中的节点（顺序 = 先国家覆盖、后补满）
+ * @param {number} [max] 可选上限（省略或非有限正数时不截断）
+ * @returns {object[]} 选中的节点
  */
 function selectVpnGateNodes(nodes, max) {
+    if (!Number.isFinite(max)) return nodes.slice();
     const limit = max > 0 ? max : 0;
     if (!limit) return [];
     const picked = [];
@@ -3677,9 +3675,9 @@ function nameVpnGateNodes(nodes) {
 }
 
 /**
- * 从 VPN Gate API 的 CSV 正文构建落地节点池（解析 → 过滤 → 去重 → 排序 → 选点 → 命名）。
+ * 从 VPN Gate API 的 CSV 正文构建落地节点池（解析 → 过滤 → 去重 → 排序 → 命名）。
  * 过滤条件：.ovpn 可解码、TCP、remote 合法、内联 ca/cert/key 齐全；
- * 按 `host|port` 去重（保留 CSV 中先出现的）；最多保留 VPNGATE_MAX_NODES 个。
+ * 按 `host|port` 去重（保留 CSV 中先出现的）；不做 24 个数量上限截断（仅受 CSV 解析护栏 VPNGATE_PARSE_CAP 约束）。
  * @param {string} csvText HTTP 响应正文
  * @returns {object[]} 带 name 的落地节点数组（可能为空）
  */
@@ -3711,7 +3709,7 @@ function buildVpnGatePool(csvText) {
         });
     }
     nodes.sort(compareVpnGateNodes);
-    return nameVpnGateNodes(selectVpnGateNodes(nodes, VPNGATE_MAX_NODES));
+    return nameVpnGateNodes(nodes);
 }
 
 /**
@@ -3872,7 +3870,7 @@ function normalizeVpnGateNodes(nodes) {
 /**
  * 取 KV 里的落地节点库存（覆盖前库存）。混合损坏数据只丢坏节点，不整池作废；
  * 缺失 / nodes 非数组 / 读失败（kvJson 已吞错返回 null）→ 空库存。
- * 库存最多取 VPNGATE_MAX_NODES 个（防止外来脏数据把响应撑到 48 个以上）。
+ * 库存不做数量截断（兼容历史 ≤24 库存与大库存），只逐个清洗坏节点。
  * 旧版库存里的纯代码命名（如 `JP住宅-1`，v2 键上线早期写入）
  * 在这里经 nameVpnGateNodes 统一改成当前「国旗 + 空格 + 中文国名」展示名（`🇯🇵 日本-住宅-1`），
  * 因此上游失败只回退库存时也能立刻看到新名字。
@@ -3881,7 +3879,7 @@ function normalizeVpnGateNodes(nodes) {
  */
 function vpnGateStockNodes(cached) {
     if (!cached || !Array.isArray(cached.nodes)) return [];
-    const stock = normalizeVpnGateNodes(cached.nodes).slice(0, VPNGATE_MAX_NODES);
+    const stock = normalizeVpnGateNodes(cached.nodes);
     return nameVpnGateNodes(stock);
 }
 
@@ -3892,7 +3890,7 @@ function vpnGateStockNodes(cached) {
  *     端点不存在 → 追加到末尾；
  *   - 最后统一走 nameVpnGateNodes 重新编号（按 `展示前缀(国旗 + 空格 + 中文名)|类别` 从 1 递增），
  *     因此「库存里已有 `🇯🇵 日本-住宅-1`」与「最新版新端点原名也叫 `🇯🇵 日本-住宅-1`」不会重名。
- * 结果只用于渲染响应（最多 48 个），绝不回写 KV（KV 里只存最新版原样 ≤24 个）。
+ * 结果只用于渲染响应（不设 24/48 个数量上限），绝不回写 KV（KV 里只存最新版原样全量快照）。
  * @param {object[]} stock 覆盖前库存节点（来自 vpnGateStockNodes）
  * @param {object[]} fresh 本次上游最新版节点（来自 buildVpnGatePool，已校验）
  * @returns {object[]} 合并去重并重新命名后的节点数组（新对象，不改入参）
@@ -3978,7 +3976,7 @@ function summarizeVpnGateNodeStats(nodes) {
 
 /**
  * 输出一条 VPN Gate 落地节点拉取统计日志（每次 loadVPNGatePool 调用恰好 1 条），形如：
- *   `[vpngate] {"kv":12,"upstream":24,"merged":30,"stats":{"JP住宅":5,"JP机房":2,"US住宅":3}}`
+ *   `[vpngate] {"kv":35,"upstream":65,"merged":90,"stats":{"JP住宅":20,"JP机房":5,"US住宅":65}}`
  *
  * 四个字段：
  *   - `kv`：本次从 KV 库存读取并归一化后的有效节点数（stock.length）；
@@ -4012,7 +4010,7 @@ function logVpnGatePoolStats(kvCount, upstreamCount, mergedNodes) {
  * 流程：
  *   1) 并行：`kvJson(env, KV_VPNGATE)` 直读 KV 库存（该键不在内存缓存白名单，见第 3.1 节）
  *      并只保留合法节点作为 stock；`fetchVpnGateCsv()` 拉上游 CSV（流式，失败返回 ""）；
- *   2) `buildVpnGatePool(csv)` 解析 → 过滤 → 去重 → 排序 → 选点（≤24）→ 命名，得 fresh；
+ *   2) `buildVpnGatePool(csv)` 解析 → 过滤 → 去重 → 排序 → 命名（全部有效节点，不设数量上限），得 fresh；
  *   3) fresh 非空（上游成功）：**先** `kvPutJson` 把 fresh 原样写进 KV 覆盖旧库存
  *      （不设 expirationTtl：上游故障期间库存不会过期，直到下次成功覆写；写入的是 fresh
  *      而不是合并结果，避免 KV 越写越大），**再**返回 mergeVpnGatePools(stock, fresh)；
